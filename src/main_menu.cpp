@@ -210,8 +210,8 @@ uint32 RunMainMenu()
     sint16 saved_scr_pos[2];
     sint32 rollback_frames;
     uint32 music_preview_idx;
-    uint32 last_activity_frame;
-    uint32 frame_start;
+    uint64 last_activity_frame;
+    uint64 frame_field;
     HD_FRAME graphics_frame = {0};
     HD_FRAME title_frame = {0};
     bool title_prompt;
@@ -252,11 +252,14 @@ uint32 RunMainMenu()
     GamePadInput::Poll();
     pad_polling.idle_ticks = 0;
     start_released = game_pads[0].buttons[14].down == 0;
+    last_activity_frame = xport_frame();
     do
     {
         hd_frame_begin(&title_frame);
         title_prompt = false;
         GamePadInput::Poll();
+        if (!pad_polling.idle_ticks)
+            last_activity_frame = xport_frame();
         if (menu_runtime.prompt_delay)
         {
             --menu_runtime.prompt_delay;
@@ -291,7 +294,7 @@ uint32 RunMainMenu()
         ModelBank::ProcessLoadQueue();
         PresentTitleFrame(title_frame, title_prompt);
         WaitForGameFrames(1);
-    } while ((sint32)pad_polling.idle_ticks < 1801);
+    } while (xport_frame() - last_activity_frame < 1801);
     result_state = 3;
     finished = true;
 OpenMainMenu:
@@ -374,15 +377,15 @@ OpenMainMenu:
     preset_window->has_arrows = true;
     RestoreGameSettings(player_saves.sel.settings);
     pad_polling.idle_ticks = 0;
-    last_activity_frame = game_clock.vblank_frame;
+    last_activity_frame = xport_frame();
     while (!finished)
     {
+        frame_field = xport_frame();
         menu_hd_sample_fraction = xport_frame_fract(&menu_hd_sample_frame);
         hd_presented_early = false;
         hd_frame_begin(&graphics_frame);
         BeginSceneFrame();
         UpdateScenePacketLimit();
-        frame_start = game_clock.vblank_frame;
         if (rollback_frames)
         {
             if (!(--rollback_frames))
@@ -642,7 +645,7 @@ OpenMainMenu:
             UpdateCardStatus(0, 0);
         GamePadInput::Poll();
         if (menu_state)
-            last_activity_frame = game_clock.vblank_frame;
+            last_activity_frame = xport_frame();
         ReadMenuInput(&confirm_pressed, &cancel_pressed, &any_pressed, &start_pressed);
         action_sound = -1;
         if (confirm_pressed)
@@ -686,11 +689,11 @@ OpenMainMenu:
                     action_sound = -1;
                 if (!pad_polling.idle_ticks)
                 {
-                    last_activity_frame = game_clock.vblank_frame;
+                    last_activity_frame = xport_frame();
                     goto QueueActionSound;
                 }
                 frame_sound = action_sound;
-                if (game_clock.vblank_frame - last_activity_frame >= 0x709)
+                if (xport_frame() - last_activity_frame >= 0x709)
                 {
                     result_state = 3;
                     finished = true;
@@ -1187,7 +1190,7 @@ OpenMainMenu:
                     hd_presented_early = true;
                     VSync(-1);
                 }
-                if (game_clock.vblank_frame == frame_start)
+                if (xport_frame() == frame_field)
                     WaitForRenderFrames(1, hd_presented_early ? &graphics_frame : 0, MenuRenderPhase);
                 scene_frame.service_enabled = false;
                 while (1)
@@ -1198,6 +1201,9 @@ OpenMainMenu:
                     ServiceGameFrame();
                 }
 
+                // pending VBlank callbacks must not accelerate menu updates
+                while (xport_frame() - frame_field < 2)
+                    WaitForRenderFrames(1, hd_presented_early ? &graphics_frame : 0, MenuRenderPhase);
                 if (graphics_frame.open || hd_presented_early)
                 {
                     SubmitSceneFrame();

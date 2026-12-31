@@ -366,7 +366,7 @@ static void DrawSceneFrame()
 
 uint32 RunLevelLoop()
 {
-    uint32 frame_start;
+    uint64 frame_start;
     sint32 elapsed;
     scene_hd_state.open = 0;
     scene_hd_camera.Reset();
@@ -413,7 +413,7 @@ uint32 RunLevelLoop()
             ++scene_timing.hd_redraws;
 #endif
         }
-        frame_start = game_clock.vblank_frame;
+        frame_start = xport_frame();
         hd_frame_begin(&scene_hd_state);
         scene_hd_frame = scene_hd_state.selected != 0;
         BeginSceneFrame();
@@ -422,7 +422,7 @@ uint32 RunLevelLoop()
         bool advance_frame = scene_logic_scheduled;
         if (scene_hd_frame)
         {
-            uint32 max_steps = !game_session.demo_mode && input_recording.GetMode() != InputRecording::Recording && !game_session.catchup_blocked ? 2 : 1;
+            uint32 max_steps = !game_session.demo_mode && input_recording.GetMode() == InputRecording::Live && !game_session.catchup_blocked ? 2 : 1;
             logic_steps = SceneLogicSteps(xport_frame(), max_steps);
         }
         else
@@ -475,7 +475,7 @@ uint32 RunLevelLoop()
         scene_frame.service_enabled = false;
         if (!scene_hd_frame)
         {
-            if (game_clock.vblank_frame == frame_start)
+            if (xport_frame() == frame_start)
                 WaitForGameFrames(1);
             while (1)
             {
@@ -498,8 +498,8 @@ uint32 RunLevelLoop()
             ServiceGameFrame();
             scene_frame.service_enabled = true;
         }
-        elapsed = (sint32)(game_clock.vblank_frame - 2 - frame_start);
-        if (!scene_hd_frame && !game_session.demo_mode && input_recording.GetMode() != InputRecording::Recording && elapsed > 0 && !game_session.catchup_blocked)
+        elapsed = (sint32)(xport_frame() - frame_start) - 2;
+        if (!scene_hd_frame && !game_session.demo_mode && input_recording.GetMode() == InputRecording::Live && elapsed > 0 && !game_session.catchup_blocked)
         {
             ::AdvanceGameTick();
             if (game_session.exit_reason)
@@ -542,14 +542,14 @@ uint32 RunLevelLoop()
 
 bool WaitForRenderFrames(uint32 frames, HD_FRAME *frame, float (*phase)())
 {
-    uint32 target = game_clock.vblank_frame + frames;
-    uint32 cur = game_clock.vblank_frame;
+    uint64 target = xport_frame() + frames;
+    uint64 cur = xport_frame();
     bool waiting = cur < target;
     while (waiting)
     {
-        // Native adapter polls VBlank while the original counter wait is active
+        // service SDK events without using callback backlog as a frame clock
         VSync(-1);
-        cur = game_clock.vblank_frame;
+        cur = xport_frame();
         waiting = cur < target;
         if (waiting && frame && phase && hd_frame_can_redraw(frame))
         {

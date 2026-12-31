@@ -756,6 +756,7 @@ static uint32 StartStream()
     FUNCTION_MARKER(0x8002FA48, "SLUS_003.73");
 #if defined(AP_WEB)
     char path[256];
+    xport_fmv_close();
     if (!ResolveDataPath(path, movie_resources[movie_playback.sel].name) || xport_fmv_open(path) < 0)
     {
         GameDiagnostic(("Cannot open screen movie %s\n", movie_resources[movie_playback.sel].name));
